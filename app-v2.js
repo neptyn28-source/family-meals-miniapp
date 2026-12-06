@@ -529,6 +529,8 @@ async function createInvite() {
   }
 }
 
+const INVENTORY_PLACES = [["freezer", "❄️ Морозилка"], ["fridge", "🧊 Холодильник"], ["pantry", "🗄 Шкаф"]];
+
 async function showInventory() {
   editingInventoryId = null;
   showPanel(`
@@ -539,6 +541,11 @@ async function showInventory() {
       <input id="invQty" type="number" min="0" step="0.01" placeholder="Количество" style="${inputStyle()}">
       <select id="invUnit" style="${inputStyle()}">
         <option value="g">г</option><option value="ml">мл</option><option value="pcs">шт</option>
+      </select>
+      <select id="invStorage" style="${inputStyle()}">
+        <option value="fridge">🧊 Холодильник</option>
+        <option value="freezer">❄️ Морозилка</option>
+        <option value="pantry">🗄 Шкаф</option>
       </select>
       <select id="invState" style="${inputStyle()}">
         <option value="raw">Сырое</option>
@@ -565,6 +572,12 @@ async function showInventory() {
   `);
   document.querySelector("#invAdd").addEventListener("click", saveInventoryItem);
   document.querySelector("#invCancelEdit").addEventListener("click", resetInventoryForm);
+  // Замороженное по умолчанию кладём в морозилку, сухое и консервы — в шкаф.
+  document.querySelector("#invState").addEventListener("change", (e) => {
+    if (editingInventoryId) return;
+    const st = e.target.value;
+    document.querySelector("#invStorage").value = st === "frozen" ? "freezer" : st === "dry" || st === "canned" ? "pantry" : "fridge";
+  });
   await loadInventory();
 }
 
@@ -578,6 +591,7 @@ function resetInventoryForm() {
   document.querySelector("#invQty").value = "";
   document.querySelector("#invUnit").value = "g";
   document.querySelector("#invState").value = "raw";
+  document.querySelector("#invStorage").value = "fridge";
   document.querySelector("#invUsageMode").value = "any";
   document.querySelector("#invNote").value = "";
   document.querySelector("#invUrgent").checked = false;
@@ -594,9 +608,8 @@ async function loadInventory() {
     const data = await api("inventory.list");
     const urgentCount = data.items.filter((x) => x.urgent).length;
     const openedCount = data.items.filter((x) => x.opened).length;
-    status.textContent = `В холодильнике: ${data.items.length} поз. · Срочно использовать: ${urgentCount} · Открыто: ${openedCount}`;
-    list.innerHTML = data.items.length
-      ? data.items.map((x) => `
+    status.textContent = `Всего: ${data.items.length} поз. · Срочно использовать: ${urgentCount} · Открыто: ${openedCount}`;
+    const card = (x) => `
           <div class="row-card">
             <div style="flex:1">
               <b>${escapeHtml(x.name)}</b>
@@ -614,7 +627,13 @@ async function loadInventory() {
               <button data-inv-delete="${escapeHtml(x.id)}">×</button>
             </div>
           </div>
-        `).join("")
+        `;
+    list.innerHTML = data.items.length
+      ? INVENTORY_PLACES.map(([place, title]) => {
+          const items = data.items.filter((x) => (x.storage || "fridge") === place);
+          return `<h3 style="margin:16px 0 6px">${title} <span class="muted">· ${items.length}</span></h3>` +
+            (items.length ? items.map(card).join("") : '<p class="muted" style="margin:0 0 8px">Пусто.</p>');
+        }).join("")
       : '<p>Остатков пока нет.</p>';
 
     const byId = new Map(data.items.map((x) => [String(x.id), x]));
@@ -627,6 +646,7 @@ async function loadInventory() {
         document.querySelector("#invQty").value = x.quantity ?? "";
         document.querySelector("#invUnit").value = x.unit || "g";
         document.querySelector("#invState").value = x.state || "raw";
+        document.querySelector("#invStorage").value = x.storage || "fridge";
         document.querySelector("#invUsageMode").value = x.usage_mode || "any";
         document.querySelector("#invNote").value = x.note || "";
         document.querySelector("#invUrgent").checked = Boolean(x.urgent);
@@ -670,6 +690,7 @@ async function saveInventoryItem() {
     quantity,
     unit: document.querySelector("#invUnit").value,
     state: document.querySelector("#invState").value,
+    storage: document.querySelector("#invStorage").value,
     usage_mode: document.querySelector("#invUsageMode").value,
     note: document.querySelector("#invNote").value.trim() || null,
     urgent: document.querySelector("#invUrgent").checked,

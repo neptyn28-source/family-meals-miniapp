@@ -319,6 +319,19 @@ async function main(req: Request) {
         settings: settings.settings ?? {},
       });
 
+      // Бюджет без цен строить нельзя: каждая покупка должна иметь цену из каталога магазина.
+      if (shopping.missing_prices.length) {
+        return reply({
+          ok: false,
+          error: "missing_prices",
+          message: "Нет цены из каталога магазина для " + shopping.missing_prices.length + " покупок. Импорт не сохранён.",
+          issues: [
+            "Без цены: " + shopping.missing_prices.join(", ") + ".",
+            "Найди цены в каталогах Пятёрочки, Чижика или ВкусВилла и добавь их в prices, а продукты, которых в каталогах нет, замени.",
+          ],
+        }, 422);
+      }
+
       if ((settings.settings?.budget_hard_limit ?? true) && shopping.estimated_cost_rub > shopping.budget_rub) {
         const overBy = Math.round((shopping.estimated_cost_rub - shopping.budget_rub) * 100) / 100;
         const costly = [...shopping.rows]
@@ -418,6 +431,24 @@ async function main(req: Request) {
       if (shopping.rows.length) {
         const shoppingInsert = await db.from("weekly_shopping_items").insert(shopping.rows);
         if (shoppingInsert.error) throw shoppingInsert.error;
+      }
+
+      if (shopping.plan_price_rows.length) {
+        // Цены из меню — только для этой семьи, общий справочник не трогаем.
+        const priceSave = await db.from("family_ingredient_prices").upsert(
+          // Одна строка на продукт и магазин: повтор в одном upsert Postgres не принимает.
+          [...new Map(shopping.plan_price_rows.map((r: any) => [r.ingredient_id + "|" + r.store, r])).values()].map((r: any) => ({
+            family_id: familyId,
+            ingredient_id: r.ingredient_id,
+            store: r.store,
+            price_rub: r.price_rub,
+            package_amount: r.package_amount,
+            package_unit: r.package_unit,
+            manually_verified_at: r.manually_verified_at,
+          })),
+          { onConflict: "family_id,ingredient_id,store" },
+        );
+        if (priceSave.error) throw priceSave.error;
       }
 
       const importAudit = await db.from("ai_menu_imports").insert({

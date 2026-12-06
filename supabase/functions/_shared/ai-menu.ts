@@ -55,12 +55,25 @@ export interface AiMenuCookBlock {
   };
 }
 
+/** Цена из каталога магазина, которую Claude нашёл при составлении меню. */
+export interface AiMenuPrice {
+  name: string;
+  store: string;
+  price_rub: number;
+  package_amount: number;
+  package_unit: "g" | "ml" | "pcs";
+  url: string;
+}
+
+export const AI_MENU_STORES = ["Пятёрочка", "Чижик", "ВкусВилл"];
+
 export interface AiMenuPlan {
   format: typeof AI_MENU_FORMAT;
   week_start: string;
   summary: string;
   days: AiMenuDay[];
   cook_blocks: AiMenuCookBlock[];
+  prices?: AiMenuPrice[];
 }
 
 export class AiMenuValidationError extends Error {
@@ -410,6 +423,20 @@ export function validateAiMenuPlan(value: unknown): AiMenuPlan {
     }
   }
 
+  const prices: AiMenuPrice[] = [];
+  if (raw.prices !== undefined && !Array.isArray(raw.prices)) issues.push("prices должен быть массивом.");
+  for (const [i, p] of (Array.isArray(raw.prices) ? raw.prices : []).entries()) {
+    const x = p ?? {};
+    const price = Number(x.price_rub), pack = Number(x.package_amount), unit = String(x.package_unit ?? "");
+    const store = AI_MENU_STORES.find((s) => s.toLowerCase().replaceAll("ё", "е") === String(x.store ?? "").trim().toLowerCase().replaceAll("ё", "е"));
+    const bad = !nonEmpty(x.name) || !store || !(price > 0) || !(pack > 0) || !["g", "ml", "pcs"].includes(unit);
+    if (bad) {
+      issues.push(`prices[${i}]: нужны name, store (Пятёрочка, Чижик или ВкусВилл), price_rub > 0, package_amount > 0, package_unit g/ml/pcs.`);
+      continue;
+    }
+    prices.push({ name: cleanText(x.name, 300), store, price_rub: price, package_amount: pack, package_unit: unit as AiMenuPrice["package_unit"], url: cleanText(x.url, 500) });
+  }
+
   if (issues.length) throw new AiMenuValidationError(issues);
 
   return {
@@ -418,6 +445,7 @@ export function validateAiMenuPlan(value: unknown): AiMenuPlan {
     summary: cleanText(raw.summary, 4000),
     days: normalizedDays,
     cook_blocks: normalizedBlocks,
+    prices,
   };
 }
 

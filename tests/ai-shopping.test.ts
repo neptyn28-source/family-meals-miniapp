@@ -162,3 +162,58 @@ test("Миграция каталога согласована с сидом: к
     assert.equal(index.resolve(alias), id, `alias "${alias}" resolves differently in the seed`);
   }
 });
+
+function shopWithPrices(blocks: ReturnType<typeof block>[], prices: any[]) {
+  return computeAiShopping({
+    familyId: "f",
+    weekId: "w",
+    plan: { format: "family-meal-plan-v3", week_start: WEEK, summary: "", days: [], cook_blocks: blocks, prices } as any,
+    settings: { weekly_budget_rub: 7800 },
+    catalogRows,
+    aliasRows,
+    inventoryRows: [],
+    globalPriceRows: PRICES,
+    familyPriceRows: [],
+    oldShoppingRows: [],
+  });
+}
+
+test("Цена из меню заменяет старые цены справочника и сохраняется", () => {
+  const s = shopWithPrices(
+    [block("mon", "2026-10-19", [{ name: "куриная грудка", amount: 900, unit: "g" }])],
+    [{ name: "куриная грудка", store: "ВкусВилл", price_rub: 656, package_amount: 1000, package_unit: "g", url: "" }],
+  );
+  const row = only(s.rows, "chicken_breast");
+  assert.equal(row.store, "ВкусВилл");
+  assert.equal(row.estimated_price, 656);
+  assert.equal(row.price_verified, true);
+  assert.equal(s.plan_price_rows.length, 1);
+  assert.deepEqual(s.missing_prices, []);
+});
+
+test("Товар не из каталога бота покупается по цене из меню, без цены — попадает в список", () => {
+  const s = shopWithPrices(
+    [block("mon", "2026-10-19", [
+      { name: "брынза", amount: 125, unit: "g" },
+      { name: "сушёная клюква", amount: 50, unit: "g" },
+    ])],
+    [{ name: "брынза", store: "ВкусВилл", price_rub: 266, package_amount: 260, package_unit: "g", url: "" }],
+  );
+  const brynza = s.rows.find((r: any) => r.product_name === "брынза");
+  assert.equal(brynza.estimated_price, 266);
+  assert.equal(brynza.packages, 1);
+  assert.deepEqual(s.missing_prices, ["сушёная клюква"]);
+});
+
+test("Упаковка товара не из каталога покупается один раз на обе закупки", () => {
+  const s = shopWithPrices(
+    [
+      block("mon", "2026-10-19", [{ name: "брынза", amount: 60, unit: "g" }]),
+      block("thu", "2026-10-22", [{ name: "брынза", amount: 50, unit: "g" }]),
+    ],
+    [{ name: "брынза", store: "ВкусВилл", price_rub: 266, package_amount: 260, package_unit: "g", url: "" }],
+  );
+  const bought = s.rows.filter((r: any) => r.product_name === "брынза" && r.to_buy > 0);
+  assert.equal(bought.length, 1);
+  assert.equal(s.estimated_cost_rub, 266);
+});

@@ -29,6 +29,7 @@ export interface IngredientPrice {
   package_amount: number;
   package_unit: Unit;
   manually_verified_at?: string | null;
+  effective_from?: string | null;
 }
 
 export interface RecipeIngredient {

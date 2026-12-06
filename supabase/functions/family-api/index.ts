@@ -11,6 +11,9 @@ const MEAL_TYPES = new Set(["breakfast", "snack1", "lunch", "snack2", "dinner"])
 const WEEK_STATUSES = new Set(["draft", "approved", "archived"]);
 const RULE_TYPES = new Set(["hard", "preference", "feedback"]);
 const STATES = new Set(["raw", "cooked", "semi_finished", "frozen", "dry", "canned"]);
+/** Где лежит остаток: морозилка, холодильник, шкаф. */
+const STORAGES = new Set(["freezer", "fridge", "pantry"]);
+const defaultStorage = (state: string) => state === "frozen" ? "freezer" : state === "dry" || state === "canned" ? "pantry" : "fridge";
 
 // Дневник фитнеса: журналы (тренировки, замеры, дни) объединяем по id, чтобы запись с одного телефона
 // не стёрла запись с другого; отметки текущих тренировок и начало цикла берём из последнего сохранения.
@@ -322,6 +325,8 @@ async function main(req: Request) {
       if (!Number.isFinite(quantity) || quantity < 0) return reply({ ok: false, error: "Invalid quantity" }, 400);
       if (!STATES.has(state)) return reply({ ok: false, error: "Invalid product state" }, 400);
       if (!["any", "cooking_only"].includes(usageMode)) return reply({ ok: false, error: "Invalid usage mode" }, 400);
+      const storage = payload.storage === undefined ? defaultStorage(state) : String(payload.storage);
+      if (!STORAGES.has(storage)) return reply({ ok: false, error: "Invalid storage place" }, 400);
 
       const normalized = name.toLowerCase().replaceAll("ё", "е").replace(/[^a-zа-я0-9]+/gi, " ").replace(/\s+/g, " ").trim();
       const alias = await db.from("ingredient_aliases").select("ingredient_id").eq("alias_norm", normalized).maybeSingle();
@@ -335,6 +340,7 @@ async function main(req: Request) {
         unit,
         state,
         usage_mode: usageMode,
+        storage,
         category: payload.category ?? null,
         urgent: Boolean(payload.urgent),
         opened: Boolean(payload.opened),
@@ -380,6 +386,11 @@ async function main(req: Request) {
         const usageMode = String(payload.usage_mode);
         if (!["any", "cooking_only"].includes(usageMode)) return reply({ ok: false, error: "Invalid usage mode" }, 400);
         updates.usage_mode = usageMode;
+      }
+      if (payload.storage !== undefined) {
+        const storage = String(payload.storage);
+        if (!STORAGES.has(storage)) return reply({ ok: false, error: "Invalid storage place" }, 400);
+        updates.storage = storage;
       }
       if (payload.urgent !== undefined) updates.urgent = Boolean(payload.urgent);
       if (payload.opened !== undefined) updates.opened = Boolean(payload.opened);

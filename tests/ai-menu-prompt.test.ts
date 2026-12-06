@@ -39,9 +39,26 @@ test("Блюда прошлых недель попадают в промт ка
 
 test("Печень, грибы, зал, худеем и цели для жены и мужа — в промте", () => {
   const text = prompt();
-  for (const part of ["Печень — ровно 1 готовка", "Грибы", "МЫ ХОДИМ В ЗАЛ", "Порции НЕ увеличивай", "либидо", "потенции"]) {
+  for (const part of ["Печень — ровно 1 готовка", "Грибы", "МЫ ХОДИМ В ЗАЛ", "Порции НЕ увеличивай", "либидо", "потенции",
+    "ПРОВЕРКА ВЫХОДА", "Сумма порций = выход", "Предел тарелки"]) {
     assert.ok(text.includes(part), part);
   }
+});
+
+test("Остатки в промте разложены по морозилке, холодильнику и шкафу", () => {
+  const text = prompt({
+    inventory: [
+      { name: "Фарш куриный", quantity: 490, unit: "g", state: "frozen", storage: "freezer" },
+      { name: "Сметана", quantity: 100, unit: "g", state: "raw", storage: "fridge" },
+      { name: "Гречка", quantity: 888, unit: "g", state: "dry", storage: "pantry" },
+      { name: "Без места", quantity: 1, unit: "pcs", state: "raw" },
+    ],
+  });
+  const freezer = text.indexOf("МОРОЗИЛКА"), fridge = text.indexOf("ХОЛОДИЛЬНИК ("), pantry = text.indexOf("ШКАФ:");
+  assert.ok(freezer > 0 && freezer < fridge && fridge < pantry);
+  assert.ok(text.indexOf("Фарш куриный") > freezer && text.indexOf("Фарш куриный") < fridge);
+  assert.ok(text.indexOf("Без места") > fridge && text.indexOf("Без места") < pantry, "без места — холодильник");
+  assert.ok(text.indexOf("Гречка") > pantry);
 });
 
 test("Ориентир калорий: дефицит и белок по весу", () => {

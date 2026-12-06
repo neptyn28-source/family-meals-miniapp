@@ -40,8 +40,15 @@ export function priceFor(
   ingredientId: string,
   preferredStore: string | null,
 ) {
-  const rows = prices.filter((x) => x.ingredient_id === ingredientId && x.price_rub > 0 && x.package_amount > 0);
-  if (!rows.length) return null;
+  const all = prices.filter((x) => x.ingredient_id === ingredientId && x.price_rub > 0 && x.package_amount > 0);
+  if (!all.length) return null;
+  // В справочнике хранится история цен: от каждого магазина берём самую свежую.
+  const latest = new Map<string, IngredientPrice>();
+  for (const x of all) {
+    const prev = latest.get(x.store);
+    if (!prev || String(x.effective_from ?? "") >= String(prev.effective_from ?? "")) latest.set(x.store, x);
+  }
+  const rows = [...latest.values()];
   const preferred = preferredStore ? rows.filter((x) => x.store === preferredStore) : [];
   const candidates = preferred.length ? preferred : rows;
   return candidates.sort((a, b) => a.price_rub / a.package_amount - b.price_rub / b.package_amount)[0];
@@ -100,6 +107,7 @@ export function computeAiShopping(args: AiShoppingInput) {
         package_amount: Number(x.package_amount),
         package_unit: x.package_unit,
         manually_verified_at: x.manually_verified_at ?? null,
+        effective_from: x.effective_from ?? null,
       })),
     ...familyPriceRows.map((x: any) => ({
       ingredient_id: String(x.ingredient_id),
@@ -108,8 +116,36 @@ export function computeAiShopping(args: AiShoppingInput) {
       package_amount: Number(x.package_amount),
       package_unit: x.package_unit,
       manually_verified_at: x.manually_verified_at,
+      effective_from: x.effective_from ?? null,
     })),
   ];
+
+  // Цены, которые Claude нашёл в каталогах при составлении меню: они самые свежие.
+  const today = new Date().toISOString().slice(0, 10);
+  const nowIso = new Date().toISOString();
+  const planPriceRows: any[] = [];
+  const priceByName = new Map<string, { store: string; price_rub: number; package_amount: number; package_unit: string }[]>();
+  for (const p of plan.prices ?? []) {
+    const id = index.resolve(p.name);
+    const ing = id ? byId.get(id) : undefined;
+    const pack = ing ? toDefaultUnit(ing, p.package_amount, p.package_unit) : null;
+    if (ing && pack && pack > 0) {
+      const row = { ingredient_id: ing.id, store: p.store, price_rub: p.price_rub, package_amount: pack, package_unit: ing.default_unit, manually_verified_at: nowIso, effective_from: "9999-12-31" };
+      prices.push(row);
+      planPriceRows.push({ ...row, effective_from: today });
+    } else {
+      const key = normalizeIngredientName(p.name);
+      const list = priceByName.get(key) ?? [];
+      list.push({ store: p.store, price_rub: p.price_rub, package_amount: p.package_amount, package_unit: p.package_unit });
+      priceByName.set(key, list);
+    }
+  }
+  // Если Claude нашёл свежую цену продукта, старые цены этого продукта из справочника не используем.
+  const freshIds = new Set(planPriceRows.map((r) => r.ingredient_id));
+  for (let i = prices.length - 1; i >= 0; i--) {
+    if (freshIds.has(prices[i].ingredient_id) && prices[i].effective_from !== "9999-12-31") prices.splice(i, 1);
+  }
+  const missingPrices: string[] = [];
 
   type Requirement = {
     key: string;
@@ -283,6 +319,34 @@ export function computeAiShopping(args: AiShoppingInput) {
         }
       }
     }
+    if (toBuy > 1e-9 && !ing) {
+      const offers = (priceByName.get(normalizeIngredientName(req.name)) ?? []).filter((o) => o.package_unit === req.unit);
+      const best = offers.sort((a, b) => a.price_rub / a.package_amount - b.price_rub / b.package_amount)[0];
+      if (best) {
+        packages = Math.ceil(toBuy / best.package_amount - 1e-9);
+        packageQuantity = best.package_amount;
+        purchaseQuantity = packages * best.package_amount;
+        price = Math.round(packages * best.price_rub * 100) / 100;
+        store = best.store;
+        priceKnown = true;
+        priceVerified = true;
+        estimated += price;
+        // Остаток упаковки уходит на следующую закупку, как и у товаров из каталога.
+        const surplus = Math.max(0, purchaseQuantity - toBuy);
+        if (surplus > 1e-9) {
+          stock.push({
+            id: "purchase:" + req.key,
+            ingredient_id: null,
+            name_norm: normalizeIngredientName(req.name),
+            quantity: surplus,
+            unit: req.unit,
+            state: req.state,
+            usage_mode: "any",
+            urgent: false,
+          });
+        }
+      }
+    }
     // A verified pack size may be known even when no store/price is known.
     // Still round to full retail packs and carry surplus into the next trip.
     if (toBuy > 1e-9 && packages === null && ing?.id === "activia_drink_grains") {
@@ -303,7 +367,10 @@ export function computeAiShopping(args: AiShoppingInput) {
         });
       }
     }
-    if (toBuy > 1e-9 && !priceKnown) unpriced++;
+    if (toBuy > 1e-9 && !priceKnown) {
+      unpriced++;
+      missingPrices.push(req.name);
+    }
 
     rows.push({
       family_id: familyId,
@@ -356,5 +423,7 @@ export function computeAiShopping(args: AiShoppingInput) {
     budget_status: status,
     unpriced_count: unpriced,
     unverified_price_count: unverified,
+    plan_price_rows: planPriceRows,
+    missing_prices: [...new Set(missingPrices)],
   };
 }
