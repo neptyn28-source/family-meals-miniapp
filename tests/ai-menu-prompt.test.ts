@@ -39,7 +39,7 @@ test("Блюда прошлых недель попадают в промт ка
 
 test("Печень, грибы, зал, худеем и цели для жены и мужа — в промте", () => {
   const text = prompt();
-  for (const part of ["Печень — ровно 1 готовка", "Грибы", "МЫ ХОДИМ В ЗАЛ", "Порции НЕ увеличивай", "либидо", "потенции",
+  for (const part of ["Печень — ровно 1 готовка", "Грибы", "МЫ ХОДИМ В ЗАЛ", "ЖЁСТКИЙ ДЕФИЦИТ", "ВОСКРЕСЕНЬЕ В КАФЕ", "либидо", "потенции",
     "ПРОВЕРКА ВЫХОДА", "Сумма порций = выход", "Предел тарелки"]) {
     assert.ok(text.includes(part), part);
   }
@@ -62,7 +62,7 @@ test("Остатки в промте разложены по морозилке,
 });
 
 test("Ориентир калорий: дефицит и белок по весу", () => {
-  assert.deepEqual(dailyTarget(profile.husband, "male"), { kcal: 1800, protein: 160 });
-  assert.deepEqual(dailyTarget(profile.wife, "female"), { kcal: 1400, protein: 105 });
+  assert.deepEqual(dailyTarget(profile.husband, "male"), { kcal: 1600, protein: 175 });
+  assert.deepEqual(dailyTarget(profile.wife, "female"), { kcal: 1300, protein: 120 });
   assert.equal(dailyTarget({ weight_kg: 80 }, "male"), null);
 });
